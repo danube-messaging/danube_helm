@@ -106,7 +106,7 @@ data:
             - endpoint:
                 address:
                   socket_address:
-                    address: {{ .Values.brokerHeadlessAddress }}
+                    address: {{ include "danube-envoy.brokerHeadlessAddress" . }}
                     port_value: {{ .Values.brokerPort }}
         typed_extension_protocol_options:
           envoy.extensions.upstreams.http.v3.HttpProtocolOptions:

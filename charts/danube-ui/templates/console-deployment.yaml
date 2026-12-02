@@ -1,0 +1,106 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "danube-ui.console.name" . }}
+  labels:
+    {{- include "danube-ui.labels" . | nindent 4 }}
+    app.kubernetes.io/component: console
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      {{- include "danube-ui.selectorLabels" . | nindent 6 }}
+      app.kubernetes.io/component: console
+  template:
+    metadata:
+      labels:
+        {{- include "danube-ui.selectorLabels" . | nindent 8 }}
+        app.kubernetes.io/component: console
+    spec:
+      containers:
+        - name: danube-console
+          image: "{{ .Values.console.image.repository }}:{{ include "danube-ui.console.imageTag" . }}"
+          imagePullPolicy: {{ .Values.console.image.pullPolicy }}
+          args:
+            - "console"
+            - "--listen"
+            - "0.0.0.0:{{ .Values.console.service.port }}"
+            - "--endpoint"
+            - {{ .Values.console.config.brokerEndpoint | quote }}
+            - "--prometheus-url"
+            - {{ .Values.console.config.prometheusUrl | quote }}
+            - "--request-timeout-ms"
+            - {{ .Values.console.config.requestTimeoutMs | quote }}
+            - "--cache-ttl-ms"
+            - {{ .Values.console.config.cacheTtlMs | quote }}
+            {{- if .Values.console.config.corsAllowOrigin }}
+            - "--cors-allow-origin"
+            - {{ .Values.console.config.corsAllowOrigin | quote }}
+            {{- end }}
+            {{- if .Values.console.auth.requireAuth }}
+            - "--require-auth"
+            {{- end }}
+            {{- range .Values.console.extraArgs }}
+            - {{ . | quote }}
+            {{- end }}
+          ports:
+            - name: http
+              containerPort: {{ .Values.console.service.port }}
+              protocol: TCP
+          env:
+            {{- if .Values.console.auth.existingSecret }}
+            - name: DANUBE_HTTP_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.console.auth.existingSecret }}
+                  key: {{ .Values.console.auth.tokenKey }}
+            {{- end }}
+            {{- if .Values.console.brokerAuth.existingSecret }}
+            - name: DANUBE_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.console.brokerAuth.existingSecret }}
+                  key: {{ .Values.console.brokerAuth.tokenKey }}
+            {{- end }}
+            {{- if .Values.console.brokerAuth.tls.enabled }}
+            - name: DANUBE_TLS
+              value: "true"
+            {{- if .Values.console.brokerAuth.tls.caSecretName }}
+            - name: DANUBE_TLS_CA
+              value: "/etc/danube/ca/{{ .Values.console.brokerAuth.tls.caFile }}"
+            {{- end }}
+            {{- if .Values.console.brokerAuth.tls.domain }}
+            - name: DANUBE_TLS_DOMAIN
+              value: {{ .Values.console.brokerAuth.tls.domain | quote }}
+            {{- end }}
+            {{- end }}
+            {{- with .Values.console.extraEnv }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+          {{- if and .Values.console.brokerAuth.tls.enabled .Values.console.brokerAuth.tls.caSecretName }}
+          volumeMounts:
+            - name: broker-ca
+              mountPath: /etc/danube/ca
+              readOnly: true
+          {{- end }}
+          readinessProbe:
+            httpGet:
+              path: /ui/v1/health
+              port: http
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /ui/v1/health
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 30
+          resources:
+            {{- toYaml .Values.console.resources | nindent 12 }}
+      {{- if and .Values.console.brokerAuth.tls.enabled .Values.console.brokerAuth.tls.caSecretName }}
+      volumes:
+        - name: broker-ca
+          secret:
+            secretName: {{ .Values.console.brokerAuth.tls.caSecretName }}
+      {{- end }}
+

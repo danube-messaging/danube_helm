@@ -1,0 +1,64 @@
+# Production reference values for Danube v0.18.0+.
+# Assumes:
+#   - Pre-created TLS secret `danube-tls` containing `tls.crt`, `tls.key`, `ca.crt`
+#   - Pre-created Secret `danube-jwt` containing `jwt-secret`
+#   - Prometheus Operator installed (ServiceMonitor enabled, bundled Prometheus disabled)
+#   - Optional S3 credentials in Secret `danube-s3-creds` for `danube cluster storage object-store`
+
+broker:
+  replicaCount: 3
+  terminationGracePeriodSeconds: 35
+
+  auth:
+    mode: "tls"
+    tls:
+      secretName: "danube-tls"
+    jwt:
+      existingSecret: "danube-jwt"
+      secretKey: "jwt-secret"
+    superAdmins:
+      - "admin"
+
+  persistence:
+    enabled: true
+    size: 50Gi
+
+  wal:
+    persistence:
+      enabled: true
+      size: 50Gi
+
+  podDisruptionBudget:
+    enabled: true
+    maxUnavailable: 1
+
+  resources:
+    requests:
+      cpu: 1000m
+      memory: 2Gi
+    limits:
+      cpu: 4000m
+      memory: 8Gi
+
+prometheus:
+  enabled: false
+  serviceMonitor:
+    enabled: true
+    interval: 15s
+
+desiredState:
+  enabled: false
+  manifest: |
+    namespaces:
+      - events
+    topics:
+      - name: /events/orders
+        intent: event_stream
+        partitions: 6
+    load_manager:
+      assignment_strategy: weighted_load
+      failover_delay_seconds: 32
+      rebalancing:
+        enabled: true
+        aggressiveness: balanced
+

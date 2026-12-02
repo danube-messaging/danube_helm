@@ -1,41 +1,91 @@
-# Default values for danube-core.
+# Default values for danube-core (Danube v0.18.0+).
+# Zero broker YAML ConfigMaps: all startup configuration is passed via `danube up cluster` flags.
 
 nameOverride: ""
 fullnameOverride: ""
 
-global:
-  clusterName: "MY_CLUSTER"
-
 broker:
+  # Set to 1 for single-node dev/CI (--single-node), or 3+ for Raft HA (--seed-nodes).
   replicaCount: 3
+
   image:
-    repository: ghcr.io/danube-messaging/danube-broker
-    # tag defaults to Chart.AppVersion; override to pin a specific version
+    repository: ghcr.io/danube-messaging/danube
+    # Defaults to v<Chart.AppVersion> (e.g. v0.18.0). Override to pin a tag or use "latest".
     tag: ""
     pullPolicy: IfNotPresent
+
+  # Node workload role: all | broker | lakehouse
+  role: "all"
+
+  # Must exceed Danube's 25s graceful SIGTERM drain deadline so brokers drain cleanly.
+  terminationGracePeriodSeconds: 35
+
   ports:
     client: 6650
-    admin: 50051
+    # Optional separate admin gRPC port (e.g. 50051). When null, admin shares the client port (6650).
+    admin: null
     prometheus: 9040
     raft: 7650
+
   service:
     type: ClusterIP
+    annotations: {}
+
   externalAccess:
-    enabled: false
-    type: ClusterIP # ClusterIP | NodePort | LoadBalancer
-    # Per-pod broker identity (broker_url) via headless DNS.
-    # Rendered by Helm (tpl) then expanded by the K8s container runtime.
-    advertisedAddrTemplate: '$(POD_NAME).{{ include "danube-core.broker.headless" . }}.$(POD_NAMESPACE).svc.cluster.local:$(ADVERTISED_PORT)'
-    advertisedPort: 6650
-    nodePort: null
-    # Proxy mode: set connectUrl to the external ingress/proxy address.
-    # When set, the broker advertises broker_url (per-pod headless DNS) for internal
-    # identity and connect_url (this value) for external clients via the proxy.
-    # When empty, both broker_url and connect_url equal the advertisedAddrTemplate (no proxy).
-    # Requires broker image with --connect-url CLI flag support.
+    # Optional external proxy/ingress URL handed to clients via --connect-url
+    # (e.g. "http://172.18.0.2:30650" with danube-envoy or "https://danube.example.com:443").
+    # When empty, clients connect directly to each broker's internal headless FQDN.
     connectUrl: ""
+
+  auth:
+    # Authentication mode: none | tls | auto-tls
+    mode: "none"
+    tls:
+      # Secret containing server cert, key, and CA cert (required when mode=tls).
+      secretName: ""
+      mountPath: "/etc/danube/tls"
+      certFile: "tls.crt"
+      keyFile: "tls.key"
+      caFile: "ca.crt"
+    jwt:
+      # Optional existing Secret containing the HMAC JWT signing secret (injected as DANUBE_JWT_SECRET).
+      existingSecret: ""
+      secretKey: "jwt-secret"
+    # List of JWT subjects granted super-admin rights (--super-admin).
+    superAdmins: []
+
+  persistence:
+    enabled: true
+    size: 10Gi
+    storageClass: ""
+    mountPath: "/danube-data"
+
+  wal:
+    persistence:
+      # Enable to mount a separate volume for the write-ahead log (--wal-dir).
+      enabled: false
+      size: 10Gi
+      storageClass: ""
+      mountPath: "/danube-wal"
+
+  podDisruptionBudget:
+    # Rendered automatically when replicaCount > 1.
+    enabled: true
+    maxUnavailable: 1
+    minAvailable: null
+
   env:
-    RUST_LOG: "danube_broker=info,danube_core=info"
+    RUST_LOG: "danube_broker=info,danube_core=info,openraft=warn"
+
+  extraEnv: []
+  extraEnvFrom: []
+  extraArgs: []
+
+  podAnnotations: {}
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+
   resources:
     requests:
       cpu: 250m
@@ -43,26 +93,6 @@ broker:
     limits:
       cpu: 1000m
       memory: 1Gi
-  persistence:
-    enabled: true
-    size: 10Gi
-    storageClass: ""
-    mountPath: "/danube-data"
-  tls:
-    enabled: false
-    secretName: ""
-    mountPath: "/etc/danube/tls"
-  config:
-    # Name of an existing ConfigMap that contains danube_broker.yml
-    # You must create this ConfigMap before installing the chart.
-    existingConfigMap: "danube-broker-config"
-    # File name inside the ConfigMap to mount as /etc/danube/<fileName>
-    fileName: "danube_broker.yml"
-  hpa:
-    enabled: false
-    minReplicas: 3
-    maxReplicas: 10
-    targetCPU: 70
 
 prometheus:
   enabled: true
@@ -86,6 +116,27 @@ prometheus:
       cpu: 500m
       memory: 512Mi
   serviceMonitor:
+    # Enable if using Prometheus Operator (monitoring.coreos.com/v1).
     enabled: false
     interval: 5s
+    scrapeTimeout: ""
+    namespace: ""
     labels: {}
+    annotations: {}
+
+desiredState:
+  # When enabled with a non-empty manifest, runs a post-install/post-upgrade Job
+  # executing `danube apply -f /etc/danube/desired-state.yaml`.
+  enabled: false
+  prune: false
+  force: false
+  manifest: ""
+  auth:
+    existingSecret: ""
+    tokenKey: "token"
+  tls:
+    caSecretName: ""
+    caFile: "ca.crt"
+    domain: ""
+  backoffLimit: 3
+  activeDeadlineSeconds: 300

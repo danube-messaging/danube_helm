@@ -1,276 +1,165 @@
-# Setup Danube on a Local Kubernetes Cluster
+# Setup Danube on a Local Kubernetes Cluster (Kind)
 
-This guide deploys a 3-broker Danube cluster with an Envoy proxy on a local
-[Kind](https://kind.sigs.k8s.io/) cluster and tests producer/consumer connectivity.
+This guide deploys Danube (`v0.18.0+`) on a local [Kind](https://kind.sigs.k8s.io/) cluster with zero broker YAML ConfigMaps.
 
-The deployment uses two Helm charts:
-- **danube-envoy** — Envoy gRPC proxy (installed first to get the proxy address)
-- **danube-core** — Brokers with embedded Raft consensus, Prometheus (installed with proxy address)
+Choose the path that matches how you want to test:
+- **Path A (Fastest)**: 1-command install of `danube-core` and test with the `danube` CLI inside the pods or via `kubectl port-forward`.
+- **Path B (External clients)**: add `danube-envoy` so producers/consumers running on your host can reach every broker directly.
 
 ## Prerequisites
 
 - [Docker](https://docs.docker.com/get-docker/)
 - [Kind](https://kind.sigs.k8s.io/docs/user/quick-start/#installation)
 - [kubectl](https://kubernetes.io/docs/tasks/tools/)
-- [Helm](https://helm.sh/docs/intro/install/)
-- [danube-cli](https://github.com/danube-messaging/danube) (for testing)
+- [Helm](https://helm.sh/docs/intro/install/) (3.8+)
+- Optional: the [danube](https://github.com/danube-messaging/danube/releases) binary on your host
 
-## 1. Create the Kind Cluster
+## 1. Create a Kind Cluster
 
 ```bash
 kind create cluster
 kubectl cluster-info --context kind-kind
 ```
 
-## Quick Alternative: Helper Script
+## 2. Deploy Danube
 
-If you cloned this repository, you can run steps 2–4 with a single command:
-
-```bash
-./scripts/prepare_danube_core_release.sh \
-  -c ./charts/danube-core/examples/danube_broker.yml
-```
-
-The script creates the namespace, installs the Envoy proxy, discovers the proxy
-address, creates the broker ConfigMap, and prints the `helm install` command for
-`danube-core`. Run `./scripts/prepare_danube_core_release.sh --help` for options.
-
-If you prefer to run each step manually, continue below.
-
-## 2. Install the Envoy Proxy
-
-Install the proxy first so you can discover the external address before deploying
-the brokers.
+### Path A: One-Command Install (recommended for quick testing)
 
 ```bash
-kubectl create namespace danube
-helm install danube-envoy ./charts/danube-envoy -n danube
+helm install danube-core ./charts/danube-core \
+  -n danube --create-namespace \
+  -f ./charts/danube-core/examples/values-minimal.yaml
 ```
 
-Wait for the proxy pod to become ready:
+> Or install directly from GHCR without cloning this repo:
+> ```bash
+> helm install danube-core oci://ghcr.io/danube-messaging/charts/danube-core -n danube --create-namespace
+> ```
+
+Wait for the 3 broker pods and Prometheus pod:
 
 ```bash
 kubectl get pods -n danube -w
 ```
 
-## 3. Discover the Proxy Address
+Verify Raft and broker registration:
 
 ```bash
-PROXY_PORT=$(kubectl get svc danube-envoy -n danube \
-  -o jsonpath='{.spec.ports[?(@.name=="grpc")].nodePort}')
-NODE_IP=$(kubectl get nodes \
-  -o jsonpath='{.items[0].status.addresses[?(@.type=="InternalIP")].address}')
-echo "Proxy address: ${NODE_IP}:${PROXY_PORT}"
+kubectl exec -n danube danube-core-broker-0 -- danube cluster status
+kubectl exec -n danube danube-core-broker-0 -- danube broker list
 ```
 
-Save this address — you will use it for both the broker `connectUrl` and for
-`danube-cli` connections.
-
-## 4. Install Danube Core
-
-Create the broker ConfigMap and install the chart with the proxy address:
+Test produce/consume inside the cluster:
 
 ```bash
-kubectl create configmap danube-broker-config \
-  --from-file=danube_broker.yml=./charts/danube-core/examples/danube_broker.yml \
-  -n danube
+# Terminal 1 — consume
+kubectl exec -it -n danube danube-core-broker-0 -- danube consume /default/test_topic -s test_sub
 
-helm install danube-core ./charts/danube-core -n danube \
-  -f ./charts/danube-core/examples/values-minimal.yaml \
-  --set broker.externalAccess.connectUrl="${NODE_IP}:${PROXY_PORT}"
+# Terminal 2 — produce
+kubectl exec -n danube danube-core-broker-0 -- danube produce /default/test_topic -m "Hello from Danube" -c 5
 ```
 
-This deploys:
-- **3 broker pods** (StatefulSet) with persistence and embedded Raft consensus
-- **1 Prometheus pod** for metrics
-
-Brokers form a Raft cluster automatically using seed-node discovery via headless DNS.
-No external metadata store is needed — brokers manage consensus internally.
-
-Wait for all pods to become ready:
+Or manage from your local machine via port-forward:
 
 ```bash
-kubectl get pods -n danube -w
+kubectl port-forward -n danube danube-core-broker-0 6650:6650
+danube cluster status
 ```
 
-> **Note**: Broker pods discover each other via headless DNS. The first pod to
-> start will auto-initialize as a single-node Raft cluster and the remaining pods
-> join as they come up. If a pod restarts before DNS resolves, Kubernetes will
-> retry automatically.
+### Path B: External Client Access via Envoy Proxy
 
-## 5. Verify the Installation
+If you want applications or `danube` on your host machine to connect without `port-forward`, install `danube-envoy` first and pass its NodePort address to `danube-core`.
 
-```bash
-kubectl get pods -n danube
-```
+> **Shortcut**: run `./scripts/prepare_danube_core_release.sh --install` to automate steps 1–3 below.
 
-Expected output (all Running):
+1. **Install the Envoy proxy:**
 
-```
-NAME                                      READY   STATUS    AGE
-danube-core-broker-0                      1/1     Running   2m
-danube-core-broker-1                      1/1     Running   2m
-danube-core-broker-2                      1/1     Running   2m
-danube-core-prometheus-xxxxxxxxx          1/1     Running   2m
-danube-envoy-xxxxxxxxx                    1/1     Running   5m
-```
+   ```bash
+   kubectl create namespace danube
+   helm install danube-envoy ./charts/danube-envoy -n danube
+   kubectl wait --for=condition=ready pod -l app.kubernetes.io/name=danube-envoy -n danube --timeout=120s
+   ```
 
-Verify brokers registered with proxy mode:
+2. **Discover the proxy address:**
 
-```bash
-kubectl logs danube-core-broker-0 -n danube | grep "broker registered"
-```
+   ```bash
+   PROXY_PORT=$(kubectl get svc danube-envoy -n danube \
+     -o jsonpath='{.spec.ports[?(@.name=="grpc")].nodePort}')
+   NODE_IP=$(kubectl get nodes \
+     -o jsonpath='{.items[0].status.addresses[?(@.type=="InternalIP")].address}')
+   echo "Proxy URL: http://${NODE_IP}:${PROXY_PORT}"
+   ```
 
-You should see different `broker_url` per pod and a shared `connect_url` pointing
-to the proxy address, for example:
+3. **Install `danube-core` with `--connect-url`:**
 
-```
-broker registered broker_url=http://danube-core-broker-0.danube-core-broker-headless.danube.svc.cluster.local:6650 connect_url=http://172.19.0.2:30445
-```
+   ```bash
+   helm install danube-core ./charts/danube-core -n danube \
+     -f ./charts/danube-core/examples/values-minimal.yaml \
+     --set broker.externalAccess.connectUrl="http://${NODE_IP}:${PROXY_PORT}"
+   ```
 
-## 6. Test Producer and Consumer
+4. **Produce and consume from your host:**
 
-Use the proxy address discovered in step 3:
+   ```bash
+   # Terminal 1 — consume
+   danube consume /default/test_topic -s test_sub --endpoint "http://${NODE_IP}:${PROXY_PORT}"
 
-**Terminal 1 — Produce messages:**
+   # Terminal 2 — produce
+   danube produce /default/test_topic -m "Hello from Danube" -c 5 --endpoint "http://${NODE_IP}:${PROXY_PORT}"
+   ```
 
-```bash
-danube-cli produce \
-  -s http://${NODE_IP}:${PROXY_PORT} \
-  -t /default/test_topic \
-  -m "Hello from Danube" -c 5
-```
+## 3. Add the Web Dashboard & MCP Server (optional)
 
-**Terminal 2 — Consume messages:**
-
-```bash
-danube-cli consume \
-  -s http://${NODE_IP}:${PROXY_PORT} \
-  -t /default/test_topic \
-  -m test_sub
-```
-
-Then produce more messages in terminal 1 — the consumer should receive them in
-real time.
-
-## 7. Install the Web Dashboard (optional)
-
-The `danube-ui` chart adds a web dashboard for cluster monitoring, topic
-management, and schema registry browsing.
+`danube-ui` runs `danube console` (serving `/ui/v1/...` and Streamable HTTP MCP at `/mcp`) alongside the web dashboard:
 
 ```bash
 helm install danube-ui ./charts/danube-ui -n danube
-```
-
-Wait for the pods to be ready:
-
-```bash
 kubectl get pods -n danube -l app.kubernetes.io/name=danube-ui
 ```
 
-You should see two pods — the admin API server and the frontend:
-
-```
-NAME                                  READY   STATUS    AGE
-danube-ui-admin-xxxxxxxxx             1/1     Running   30s
-danube-ui-frontend-xxxxxxxxx          1/1     Running   30s
-```
-
-Forward the UI port to your local machine:
+Forward both ports locally:
 
 ```bash
-kubectl port-forward svc/danube-ui-frontend 8081:80 -n danube
+kubectl port-forward -n danube svc/danube-ui-console 8080:8080 &
+kubectl port-forward -n danube svc/danube-ui-frontend 8081:80 &
 ```
 
-Open **http://localhost:8081** in your browser.
+- Web dashboard: **http://localhost:8081**
+- MCP endpoint for AI agents: **http://localhost:8080/mcp**
 
-> **Note**: The admin server connects to `danube-core-broker:50051` and
-> `danube-core-prometheus:9090` by default. If you used a different release name
-> for danube-core, override with:
-> ```bash
-> helm install danube-ui ./charts/danube-ui -n danube \
->   --set admin.config.brokerEndpoint="<release>-broker:50051" \
->   --set admin.config.prometheusUrl="http://<release>-prometheus:9090"
-> ```
-
-## How Proxy Mode Works
-
-In a multi-broker cluster, topics are assigned to specific brokers. When a client
-connects, it may need to be redirected to the broker that owns its topic.
-
-- Each broker advertises a per-pod **`broker_url`** (internal headless DNS) and a
-  shared **`connect_url`** (the Envoy proxy address).
-- The client always connects to the proxy (`connect_url`).
-- The client first does a **topic lookup** (round-robined to any broker) to
-  discover which broker owns the topic.
-- On subsequent gRPC calls, the client sends an **`x-danube-broker-url`** metadata
-  header with the target broker's internal address.
-- Envoy's **Dynamic Forward Proxy** reads this header, resolves the broker's
-  headless DNS name inside the cluster, and routes the request to the correct pod.
-
-## Access Prometheus (optional)
+## 4. Access Prometheus (optional)
 
 ```bash
 kubectl port-forward svc/danube-core-prometheus 9090:9090 -n danube
 ```
 
-Open `http://localhost:9090` in your browser.
+Open **http://localhost:9090** in your browser.
+
+## How Proxy Mode Works
+
+- Each broker advertises its per-pod headless FQDN internally (`danube-core-broker-0.danube-core-broker-headless.danube.svc.cluster.local:6650`) and the shared Envoy address as `connect_url`.
+- External clients connect to Envoy (`connect_url`) and perform a topic lookup (round-robined to any broker).
+- On subsequent gRPC calls, clients send an `x-danube-broker-url` header with the owning broker's internal FQDN; Envoy's Dynamic Forward Proxy resolves it and routes straight to the right pod.
 
 ## Troubleshooting
 
-### Broker pods stuck in ContainerCreating
-
-On first install, Kind must pull the broker image (`~50MB`). This can take 1-2
-minutes depending on your connection. Check progress with:
-
-```bash
-kubectl describe pod danube-core-broker-0 -n danube | tail -5
-```
-
 ### Envoy proxy not routing correctly
 
-Enable debug logging temporarily to see request routing decisions:
+Enable debug logging temporarily:
 
 ```bash
 kubectl exec deployment/danube-envoy -n danube -- \
-  wget -qO- http://localhost:9901/logging?level=debug
+  wget -qO- "http://localhost:9901/logging?level=debug"
 ```
 
-Check logs for `cluster '...' match for URL` lines to see which cluster each
-request is routed to. Revert with `level=info`.
-
-## Install from Helm Repository
-
-Instead of installing from the local chart, you can use the published Helm repo:
-
-```bash
-helm repo add danube https://danrusei.github.io/danube_helm
-helm repo update
-
-kubectl create namespace danube
-helm install danube-envoy danube/danube-envoy -n danube
-
-# Discover proxy address (same as step 3 above)
-PROXY_PORT=$(kubectl get svc danube-envoy -n danube \
-  -o jsonpath='{.spec.ports[?(@.name=="grpc")].nodePort}')
-NODE_IP=$(kubectl get nodes \
-  -o jsonpath='{.items[0].status.addresses[?(@.type=="InternalIP")].address}')
-
-kubectl create configmap danube-broker-config \
-  --from-file=danube_broker.yml=danube_broker.yml \
-  -n danube
-
-helm install danube-core danube/danube-core -n danube \
-  -f values-minimal.yaml \
-  --set broker.externalAccess.connectUrl="${NODE_IP}:${PROXY_PORT}"
-```
+Check logs for `cluster '...' match for URL` lines, then revert with `level=info`.
 
 ## Cleanup
 
 ```bash
-helm uninstall danube-ui -n danube    # if installed
+helm uninstall danube-ui -n danube     # if installed
 helm uninstall danube-core -n danube
-helm uninstall danube-envoy -n danube
+helm uninstall danube-envoy -n danube  # if installed
 kubectl delete namespace danube
 kind delete cluster
 ```

@@ -31,3 +31,7 @@ app.kubernetes.io/managed-by: {{ .Release.Service }}
 app.kubernetes.io/name: {{ include "danube-envoy.name" . }}
 app.kubernetes.io/instance: {{ .Release.Name }}
 {{- end -}}
+
+{{- define "danube-envoy.brokerHeadlessAddress" -}}
+{{- .Values.brokerHeadlessAddress | default (printf "danube-core-broker-headless.%s.svc.cluster.local" .Release.Namespace) -}}
+{{- end -}}

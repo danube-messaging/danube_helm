@@ -1,0 +1,29 @@
+Danube cluster ({{ .Release.Name }}) is deploying into namespace {{ .Release.Namespace }}.
+
+1. Wait for broker pods to be ready:
+   kubectl get pods -n {{ .Release.Namespace }} -l app.kubernetes.io/instance={{ .Release.Name }} -w
+
+2. Verify the cluster using the embedded `danube` CLI:
+   kubectl exec -n {{ .Release.Namespace }} {{ include "danube-core.broker.name" . }}-0 -- danube cluster status
+   kubectl exec -n {{ .Release.Namespace }} {{ include "danube-core.broker.name" . }}-0 -- danube broker list
+
+3. Produce and consume inside the cluster:
+   kubectl exec -it -n {{ .Release.Namespace }} {{ include "danube-core.broker.name" . }}-0 -- danube consume /default/test -s test-sub
+   kubectl exec -n {{ .Release.Namespace }} {{ include "danube-core.broker.name" . }}-0 -- danube produce /default/test -m "Hello from Danube" -c 5
+
+4. Port-forward to manage the cluster from your local `danube` CLI:
+   kubectl port-forward -n {{ .Release.Namespace }} {{ include "danube-core.broker.name" . }}-0 {{ .Values.broker.ports.client }}:{{ .Values.broker.ports.client }}
+   danube cluster status
+
+{{- if .Values.prometheus.enabled }}
+
+5. Access Prometheus metrics:
+   kubectl port-forward -n {{ .Release.Namespace }} svc/{{ include "danube-core.prometheus.name" . }} {{ .Values.prometheus.service.port }}:{{ .Values.prometheus.service.port }}
+{{- end }}
+
+Optional add-ons:
+- Web console + MCP over HTTP (/mcp):
+  helm install danube-ui oci://ghcr.io/danube-messaging/charts/danube-ui -n {{ .Release.Namespace }}
+- External gRPC proxy (when connecting clients from outside Kubernetes):
+  helm install danube-envoy oci://ghcr.io/danube-messaging/charts/danube-envoy -n {{ .Release.Namespace }}
+

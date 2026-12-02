@@ -13,6 +13,10 @@ spec:
     metadata:
       labels:
         {{- include "danube-envoy.selectorLabels" . | nindent 8 }}
+      {{- if not .Values.existingConfigMap }}
+      annotations:
+        checksum/config: {{ include (print $.Template.BasePath "/configmap.yaml") . | sha256sum }}
+      {{- end }}
     spec:
       containers:
         - name: envoy

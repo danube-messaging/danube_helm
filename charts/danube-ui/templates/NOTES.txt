@@ -1,0 +1,15 @@
+Danube console ({{ .Release.Name }}) is deploying into namespace {{ .Release.Namespace }}.
+
+1. Forward the console backend (REST API + Streamable HTTP MCP at /mcp):
+   kubectl port-forward -n {{ .Release.Namespace }} svc/{{ include "danube-ui.console.name" . }} {{ .Values.console.service.port }}:{{ .Values.console.service.port }}
+
+   - Health check: http://localhost:{{ .Values.console.service.port }}/ui/v1/health
+   - MCP endpoint: http://localhost:{{ .Values.console.service.port }}/mcp
+{{- if .Values.ui.enabled }}
+
+2. Forward the web dashboard (connects to the console API on localhost:{{ .Values.console.service.port }}):
+   kubectl port-forward -n {{ .Release.Namespace }} svc/{{ include "danube-ui.frontend.name" . }} 8081:{{ .Values.ui.service.port }}
+
+   Open http://localhost:8081 in your browser.
+{{- end }}
+

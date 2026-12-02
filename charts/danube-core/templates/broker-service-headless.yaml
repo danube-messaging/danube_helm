@@ -12,9 +12,11 @@ spec:
     - name: client
       port: {{ .Values.broker.ports.client }}
       targetPort: client
+    {{- if .Values.broker.ports.admin }}
     - name: admin
       port: {{ .Values.broker.ports.admin }}
       targetPort: admin
+    {{- end }}
     - name: prometheus
       port: {{ .Values.broker.ports.prometheus }}
       targetPort: prometheus

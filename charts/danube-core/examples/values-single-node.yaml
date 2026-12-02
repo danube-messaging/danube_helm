@@ -1,0 +1,22 @@
+# Single-node Danube cluster (--single-node) for fast local testing or CI.
+#
+# Install:
+#   helm install danube-core ./charts/danube-core -n danube --create-namespace \
+#     -f ./charts/danube-core/examples/values-single-node.yaml
+
+broker:
+  replicaCount: 1
+  persistence:
+    enabled: true
+    size: 2Gi
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      cpu: 500m
+      memory: 512Mi
+
+prometheus:
+  enabled: false
+

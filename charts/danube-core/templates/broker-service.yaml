@@ -5,18 +5,21 @@ metadata:
   labels:
     {{- include "danube-core.labels" . | nindent 4 }}
     app.kubernetes.io/component: broker
+  {{- with .Values.broker.service.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
 spec:
-  type: {{ ternary .Values.broker.externalAccess.type .Values.broker.service.type .Values.broker.externalAccess.enabled }}
+  type: {{ .Values.broker.service.type }}
   ports:
     - name: client
       port: {{ .Values.broker.ports.client }}
       targetPort: client
-      {{- if and .Values.broker.externalAccess.enabled (eq .Values.broker.externalAccess.type "NodePort") (not (empty .Values.broker.externalAccess.nodePort)) }}
-      nodePort: {{ .Values.broker.externalAccess.nodePort }}
-      {{- end }}
+    {{- if .Values.broker.ports.admin }}
     - name: admin
       port: {{ .Values.broker.ports.admin }}
       targetPort: admin
+    {{- end }}
     - name: prometheus
       port: {{ .Values.broker.ports.prometheus }}
       targetPort: prometheus

@@ -41,6 +41,43 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 {{- end -}}
 
 {{/*
+Docker image tag defaults to v<Chart.AppVersion> because Danube container tags carry a leading 'v'.
+*/}}
+{{- define "danube-core.broker.imageTag" -}}
+{{- .Values.broker.image.tag | default (printf "v%s" (trimPrefix "v" .Chart.AppVersion)) -}}
+{{- end -}}
+
+{{/*
+Full Kubernetes DNS advertised address for each broker pod.
+Expanded by the container runtime from POD_NAME and POD_NAMESPACE.
+*/}}
+{{- define "danube-core.broker.advertisedAddr" -}}
+$(POD_NAME).{{ include "danube-core.broker.headless" . }}.$(POD_NAMESPACE).svc.cluster.local:{{ .Values.broker.ports.client }}
+{{- end -}}
+
+{{/*
+Port serving the admin gRPC API (shared with client port unless broker.ports.admin is set).
+*/}}
+{{- define "danube-core.broker.adminPort" -}}
+{{- if .Values.broker.ports.admin -}}
+{{- .Values.broker.ports.admin -}}
+{{- else -}}
+{{- .Values.broker.ports.client -}}
+{{- end -}}
+{{- end -}}
+
+{{/*
+Probe port name: 'admin' when separated, otherwise 'client'.
+*/}}
+{{- define "danube-core.broker.probePort" -}}
+{{- if .Values.broker.ports.admin -}}
+admin
+{{- else -}}
+client
+{{- end -}}
+{{- end -}}
+
+{{/*
 Generate comma-separated Raft seed-node addresses from broker StatefulSet pods.
 Each entry is <pod>.<headless>.<namespace>.svc.cluster.local:<raft_port>.
 Used by --seed-nodes so brokers can discover each other for Raft cluster formation.

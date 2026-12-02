@@ -1,3 +1,6 @@
+{{- if and (eq .Values.broker.auth.mode "tls") (not .Values.broker.auth.tls.secretName) }}
+{{- fail "broker.auth.tls.secretName is required when broker.auth.mode is 'tls'" }}
+{{- end }}
 apiVersion: apps/v1
 kind: StatefulSet
 metadata:
@@ -18,41 +21,89 @@ spec:
       labels:
         {{- include "danube-core.selectorLabels" . | nindent 8 }}
         app.kubernetes.io/component: broker
+      {{- with .Values.broker.podAnnotations }}
+      annotations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
     spec:
+      terminationGracePeriodSeconds: {{ .Values.broker.terminationGracePeriodSeconds }}
+      {{- with .Values.broker.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.broker.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.broker.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
       containers:
-        - name: danube-broker
-          image: "{{ .Values.broker.image.repository }}:{{ .Values.broker.image.tag | default .Chart.AppVersion }}"
+        - name: danube
+          image: "{{ .Values.broker.image.repository }}:{{ include "danube-core.broker.imageTag" . }}"
           imagePullPolicy: {{ .Values.broker.image.pullPolicy }}
           args:
-            - "--config-file"
-            - "/etc/danube/{{ .Values.broker.config.fileName }}"
-            - "--broker-addr"
-            - "0.0.0.0:{{ .Values.broker.ports.client }}"
-            - "--admin-addr"
-            - "0.0.0.0:{{ .Values.broker.ports.admin }}"
-            - "--prom-exporter"
-            - "0.0.0.0:{{ .Values.broker.ports.prometheus }}"
-            - "--raft-addr"
-            - "0.0.0.0:{{ .Values.broker.ports.raft }}"
+            - "up"
+            - "cluster"
             - "--data-dir"
-            - "{{ .Values.broker.persistence.mountPath }}/raft"
-            {{- if gt (int .Values.broker.replicaCount) 1 }}
-            - "--seed-nodes"
-            - '{{ include "danube-core.broker.seedNodes" . }}'
+            - {{ .Values.broker.persistence.mountPath | quote }}
+            - "--listen"
+            - "0.0.0.0:{{ .Values.broker.ports.client }}"
+            {{- if .Values.broker.ports.admin }}
+            - "--admin-listen"
+            - "0.0.0.0:{{ .Values.broker.ports.admin }}"
             {{- end }}
-            {{- if .Values.broker.externalAccess.enabled }}
+            - "--raft-port"
+            - {{ .Values.broker.ports.raft | quote }}
+            - "--metrics-listen"
+            - "0.0.0.0:{{ .Values.broker.ports.prometheus }}"
             - "--advertised-addr"
-            - "{{ tpl .Values.broker.externalAccess.advertisedAddrTemplate . }}"
+            - {{ include "danube-core.broker.advertisedAddr" . | quote }}
             {{- if .Values.broker.externalAccess.connectUrl }}
             - "--connect-url"
-            - "$(CONNECT_URL)"
+            - {{ .Values.broker.externalAccess.connectUrl | quote }}
             {{- end }}
+            {{- if eq (int .Values.broker.replicaCount) 1 }}
+            - "--single-node"
+            {{- else }}
+            - "--seed-nodes"
+            - {{ include "danube-core.broker.seedNodes" . | quote }}
+            {{- end }}
+            {{- if .Values.broker.wal.persistence.enabled }}
+            - "--wal-dir"
+            - {{ .Values.broker.wal.persistence.mountPath | quote }}
+            {{- end }}
+            {{- if and .Values.broker.role (ne .Values.broker.role "all") }}
+            - "--role"
+            - {{ .Values.broker.role | quote }}
+            {{- end }}
+            {{- if and .Values.broker.auth.mode (ne .Values.broker.auth.mode "none") }}
+            - "--auth"
+            - {{ .Values.broker.auth.mode | quote }}
+            {{- if eq .Values.broker.auth.mode "tls" }}
+            - "--tls-cert"
+            - "{{ .Values.broker.auth.tls.mountPath }}/{{ .Values.broker.auth.tls.certFile }}"
+            - "--tls-key"
+            - "{{ .Values.broker.auth.tls.mountPath }}/{{ .Values.broker.auth.tls.keyFile }}"
+            - "--ca-cert"
+            - "{{ .Values.broker.auth.tls.mountPath }}/{{ .Values.broker.auth.tls.caFile }}"
+            {{- end }}
+            {{- end }}
+            {{- range .Values.broker.auth.superAdmins }}
+            - "--super-admin"
+            - {{ . | quote }}
+            {{- end }}
+            {{- range .Values.broker.extraArgs }}
+            - {{ . | quote }}
             {{- end }}
           ports:
             - name: client
               containerPort: {{ .Values.broker.ports.client }}
+            {{- if .Values.broker.ports.admin }}
             - name: admin
               containerPort: {{ .Values.broker.ports.admin }}
+            {{- end }}
             - name: prometheus
               containerPort: {{ .Values.broker.ports.prometheus }}
             - name: raft
@@ -66,54 +117,63 @@ spec:
               valueFrom:
                 fieldRef:
                   fieldPath: metadata.namespace
-            - name: ADVERTISED_PORT
-              value: "{{ .Values.broker.externalAccess.advertisedPort }}"
-            {{- if .Values.broker.externalAccess.connectUrl }}
-            - name: CONNECT_URL
-              value: {{ .Values.broker.externalAccess.connectUrl | quote }}
+            {{- range $key, $value := .Values.broker.env }}
+            - name: {{ $key }}
+              value: {{ $value | quote }}
             {{- end }}
-            - name: RUST_LOG
-              value: "{{ .Values.broker.env.RUST_LOG }}"
+            {{- if .Values.broker.auth.jwt.existingSecret }}
+            - name: DANUBE_JWT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.broker.auth.jwt.existingSecret }}
+                  key: {{ .Values.broker.auth.jwt.secretKey }}
+            {{- end }}
+            {{- with .Values.broker.extraEnv }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+          {{- with .Values.broker.extraEnvFrom }}
+          envFrom:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
           volumeMounts:
-            - name: config
-              mountPath: /etc/danube/{{ .Values.broker.config.fileName }}
-              subPath: {{ .Values.broker.config.fileName }}
             - name: data
               mountPath: {{ .Values.broker.persistence.mountPath }}
-            {{- if and .Values.broker.tls.enabled .Values.broker.tls.secretName }}
+            {{- if .Values.broker.wal.persistence.enabled }}
+            - name: wal
+              mountPath: {{ .Values.broker.wal.persistence.mountPath }}
+            {{- end }}
+            {{- if and (eq .Values.broker.auth.mode "tls") .Values.broker.auth.tls.secretName }}
             - name: tls
-              mountPath: {{ .Values.broker.tls.mountPath }}
+              mountPath: {{ .Values.broker.auth.tls.mountPath }}
               readOnly: true
             {{- end }}
           readinessProbe:
             tcpSocket:
-              port: admin
-            initialDelaySeconds: 10
-            periodSeconds: 10
-            timeoutSeconds: 5
+              port: {{ include "danube-core.broker.probePort" . }}
+            initialDelaySeconds: 5
+            periodSeconds: 5
+            timeoutSeconds: 3
           livenessProbe:
             tcpSocket:
-              port: admin
-            initialDelaySeconds: 30
-            periodSeconds: 20
+              port: {{ include "danube-core.broker.probePort" . }}
+            initialDelaySeconds: 20
+            periodSeconds: 15
             timeoutSeconds: 5
           resources:
-{{ toYaml .Values.broker.resources | nindent 12 }}
+            {{- toYaml .Values.broker.resources | nindent 12 }}
       volumes:
-        - name: config
-          configMap:
-            name: {{ required "broker.config.existingConfigMap is required" .Values.broker.config.existingConfigMap }}
-        {{- if and .Values.broker.tls.enabled .Values.broker.tls.secretName }}
+        {{- if and (eq .Values.broker.auth.mode "tls") .Values.broker.auth.tls.secretName }}
         - name: tls
           secret:
-            secretName: {{ .Values.broker.tls.secretName }}
+            secretName: {{ .Values.broker.auth.tls.secretName }}
         {{- end }}
         {{- if not .Values.broker.persistence.enabled }}
         - name: data
           emptyDir: {}
         {{- end }}
-  {{- if .Values.broker.persistence.enabled }}
+  {{- if or .Values.broker.persistence.enabled .Values.broker.wal.persistence.enabled }}
   volumeClaimTemplates:
+    {{- if .Values.broker.persistence.enabled }}
     - metadata:
         name: data
         labels:
@@ -128,4 +188,21 @@ spec:
         {{- if .Values.broker.persistence.storageClass }}
         storageClassName: {{ .Values.broker.persistence.storageClass | quote }}
         {{- end }}
+    {{- end }}
+    {{- if .Values.broker.wal.persistence.enabled }}
+    - metadata:
+        name: wal
+        labels:
+          {{- include "danube-core.labels" . | nindent 10 }}
+          app.kubernetes.io/component: broker
+      spec:
+        accessModes:
+          - ReadWriteOnce
+        resources:
+          requests:
+            storage: {{ .Values.broker.wal.persistence.size }}
+        {{- if .Values.broker.wal.persistence.storageClass }}
+        storageClassName: {{ .Values.broker.wal.persistence.storageClass | quote }}
+        {{- end }}
+    {{- end }}
   {{- end }}

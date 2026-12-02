@@ -1,0 +1,17 @@
+{{- if and .Values.desiredState.enabled .Values.desiredState.manifest }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "danube-core.fullname" . }}-desired-state
+  labels:
+    {{- include "danube-core.labels" . | nindent 4 }}
+    app.kubernetes.io/component: desired-state
+  annotations:
+    "helm.sh/hook": post-install,post-upgrade
+    "helm.sh/hook-weight": "0"
+    "helm.sh/hook-delete-policy": before-hook-creation,hook-succeeded
+data:
+  desired-state.yaml: |
+{{ .Values.desiredState.manifest | indent 4 }}
+{{- end }}
+

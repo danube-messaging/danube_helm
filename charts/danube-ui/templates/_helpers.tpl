@@ -32,21 +32,17 @@ app.kubernetes.io/name: {{ include "danube-ui.name" . }}
 app.kubernetes.io/instance: {{ .Release.Name }}
 {{- end -}}
 
-{{/* Admin server component name */}}
-{{- define "danube-ui.admin.name" -}}
-{{ include "danube-ui.fullname" . }}-admin
+{{/* Docker image tag defaults to v<Chart.AppVersion> */}}
+{{- define "danube-ui.console.imageTag" -}}
+{{- .Values.console.image.tag | default (printf "v%s" (trimPrefix "v" .Chart.AppVersion)) -}}
 {{- end -}}
 
-{{/* Web UI component name */}}
+{{/* Console backend component name */}}
+{{- define "danube-ui.console.name" -}}
+{{ include "danube-ui.fullname" . }}-console
+{{- end -}}
+
+{{/* Web UI frontend component name */}}
 {{- define "danube-ui.frontend.name" -}}
 {{ include "danube-ui.fullname" . }}-frontend
-{{- end -}}
-
-{{/* CORS origin: use explicit value or construct from UI service */}}
-{{- define "danube-ui.corsOrigin" -}}
-{{- if .Values.admin.config.corsAllowOrigin -}}
-{{- .Values.admin.config.corsAllowOrigin -}}
-{{- else -}}
-http://{{ include "danube-ui.frontend.name" . }}:{{ .Values.ui.service.port }}
-{{- end -}}
 {{- end -}}

@@ -1,0 +1,16 @@
+Danube Envoy proxy ({{ .Release.Name }}) is deploying into namespace {{ .Release.Namespace }}.
+
+1. Discover the proxy address:
+   {{- if eq .Values.service.type "NodePort" }}
+   PROXY_PORT=$(kubectl get svc {{ include "danube-envoy.fullname" . }} -n {{ .Release.Namespace }} -o jsonpath='{.spec.ports[?(@.name=="grpc")].nodePort}')
+   NODE_IP=$(kubectl get nodes -o jsonpath='{.items[0].status.addresses[?(@.type=="InternalIP")].address}')
+   echo "Proxy URL: http://${NODE_IP}:${PROXY_PORT}"
+   {{- else }}
+   kubectl get svc {{ include "danube-envoy.fullname" . }} -n {{ .Release.Namespace }}
+   {{- end }}
+
+2. Point Danube brokers at the proxy via --connect-url:
+   helm upgrade danube-core oci://ghcr.io/danube-messaging/charts/danube-core -n {{ .Release.Namespace }} \
+     --reuse-values \
+     --set broker.externalAccess.connectUrl="http://${NODE_IP}:${PROXY_PORT}"
+

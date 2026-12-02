@@ -1,28 +1,44 @@
-# Default values for danube-ui.
+# Default values for danube-ui (Danube v0.18.0+).
 
 nameOverride: ""
 fullnameOverride: ""
 
-# -- danube-admin: HTTP API server that bridges the UI to the Danube cluster.
-admin:
+# -- `danube console`: HTTP REST API (/ui/v1/...) + Streamable HTTP MCP (/mcp)
+console:
   image:
-    repository: ghcr.io/danube-messaging/danube-admin
-    tag: "latest"
+    repository: ghcr.io/danube-messaging/danube
+    # Defaults to v<Chart.AppVersion> (e.g. v0.18.0). Override to pin a tag or use "latest".
+    tag: ""
     pullPolicy: IfNotPresent
   service:
     type: ClusterIP
     port: 8080
   config:
-    # Broker admin gRPC endpoint.
-    # Default assumes danube-core was installed with release name "danube-core"
-    # in the same namespace. Override if using a different release name or namespace.
-    brokerEndpoint: "danube-core-broker:50051"
-    # Prometheus URL for metrics queries.
+    # Broker gRPC endpoint (6650 by default, or 50051 if --admin-listen was separated).
+    brokerEndpoint: "http://danube-core-broker:6650"
     prometheusUrl: "http://danube-core-prometheus:9090"
     requestTimeoutMs: 5000
     cacheTtlMs: 3000
-    # CORS origin for the admin UI. Auto-constructed from the UI service if empty.
+    # Leave empty for permissive CORS (works seamlessly with `kubectl port-forward`).
+    # Set an explicit origin (e.g. "https://danube.example.com") in production.
     corsAllowOrigin: ""
+  auth:
+    # Require a Bearer token / x-api-key header on console HTTP & /mcp requests.
+    requireAuth: false
+    # Secret key containing the HTTP bearer token (injected as DANUBE_HTTP_TOKEN).
+    existingSecret: ""
+    tokenKey: "http-token"
+  brokerAuth:
+    # Optional JWT secret for authenticating to a secured broker cluster (DANUBE_TOKEN).
+    existingSecret: ""
+    tokenKey: "token"
+    tls:
+      enabled: false
+      caSecretName: ""
+      caFile: "ca.crt"
+      domain: ""
+  extraArgs: []
+  extraEnv: []
   resources:
     requests:
       cpu: 100m
@@ -31,7 +47,8 @@ admin:
       cpu: 500m
       memory: 256Mi
 
-# -- danube-admin-ui: Nginx-served React web dashboard.
+# -- `danube-admin-ui`: Nginx-served React web dashboard (optional).
+# Set ui.enabled=false to deploy only the headless console REST API + /mcp server.
 ui:
   enabled: true
   image:

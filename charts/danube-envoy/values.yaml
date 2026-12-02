@@ -23,8 +23,8 @@ service:
 
 # Address of the danube-core broker headless service.
 # The Envoy static cluster uses this for round-robin topic lookups.
-# Format: <release>-broker-headless.<namespace>.svc.cluster.local
-brokerHeadlessAddress: "danube-core-broker-headless.danube.svc.cluster.local"
+# When empty, defaults to: danube-core-broker-headless.<Release.Namespace>.svc.cluster.local
+brokerHeadlessAddress: ""
 brokerPort: 6650
 
 resources:

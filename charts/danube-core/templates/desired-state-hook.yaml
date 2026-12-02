@@ -1,0 +1,80 @@
+{{- if and .Values.desiredState.enabled .Values.desiredState.manifest }}
+{{- $scheme := ternary "http" "https" (eq .Values.broker.auth.mode "none") }}
+{{- $adminPort := include "danube-core.broker.adminPort" . }}
+{{- $endpoint := printf "%s://%s:%s" $scheme (include "danube-core.broker.name" .) $adminPort }}
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ include "danube-core.fullname" . }}-desired-state
+  labels:
+    {{- include "danube-core.labels" . | nindent 4 }}
+    app.kubernetes.io/component: desired-state
+  annotations:
+    "helm.sh/hook": post-install,post-upgrade
+    "helm.sh/hook-weight": "5"
+    "helm.sh/hook-delete-policy": before-hook-creation,hook-succeeded
+spec:
+  backoffLimit: {{ .Values.desiredState.backoffLimit }}
+  activeDeadlineSeconds: {{ .Values.desiredState.activeDeadlineSeconds }}
+  template:
+    metadata:
+      labels:
+        {{- include "danube-core.selectorLabels" . | nindent 8 }}
+        app.kubernetes.io/component: desired-state
+    spec:
+      restartPolicy: OnFailure
+      containers:
+        - name: danube-apply
+          image: "{{ .Values.broker.image.repository }}:{{ include "danube-core.broker.imageTag" . }}"
+          imagePullPolicy: {{ .Values.broker.image.pullPolicy }}
+          command:
+            - /bin/sh
+            - -ec
+            - |
+              echo "Waiting for Danube cluster at $DANUBE_ENDPOINT..."
+              for i in $(seq 1 60); do
+                if danube cluster status >/dev/null 2>&1; then
+                  break
+                fi
+                sleep 2
+              done
+              danube cluster status >/dev/null
+              danube apply -f /etc/danube/desired-state.yaml {{- if .Values.desiredState.prune }} --prune{{- end }}{{- if .Values.desiredState.force }} --force{{- end }}
+          env:
+            - name: DANUBE_ENDPOINT
+              value: {{ $endpoint | quote }}
+            {{- if .Values.desiredState.auth.existingSecret }}
+            - name: DANUBE_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.desiredState.auth.existingSecret }}
+                  key: {{ .Values.desiredState.auth.tokenKey }}
+            {{- end }}
+            {{- if .Values.desiredState.tls.caSecretName }}
+            - name: DANUBE_TLS_CA
+              value: "/etc/danube/ca/{{ .Values.desiredState.tls.caFile }}"
+            {{- end }}
+            {{- if .Values.desiredState.tls.domain }}
+            - name: DANUBE_TLS_DOMAIN
+              value: {{ .Values.desiredState.tls.domain | quote }}
+            {{- end }}
+          volumeMounts:
+            - name: manifest
+              mountPath: /etc/danube
+              readOnly: true
+            {{- if .Values.desiredState.tls.caSecretName }}
+            - name: tls-ca
+              mountPath: /etc/danube/ca
+              readOnly: true
+            {{- end }}
+      volumes:
+        - name: manifest
+          configMap:
+            name: {{ include "danube-core.fullname" . }}-desired-state
+        {{- if .Values.desiredState.tls.caSecretName }}
+        - name: tls-ca
+          secret:
+            secretName: {{ .Values.desiredState.tls.caSecretName }}
+        {{- end }}
+{{- end }}
+

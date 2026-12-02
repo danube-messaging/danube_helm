@@ -28,23 +28,23 @@ need, edit it for your environment, and install:
 
 ```bash
 # Install a Qdrant sink connector
-helm install qdrant-sink danube/danube-connector -n danube \
+helm install qdrant-sink oci://ghcr.io/danube-messaging/charts/danube-connector -n danube \
   -f examples/sink-qdrant.yaml
 
 # Install a Delta Lake sink connector
-helm install deltalake-sink danube/danube-connector -n danube \
+helm install deltalake-sink oci://ghcr.io/danube-messaging/charts/danube-connector -n danube \
   -f examples/sink-deltalake.yaml
 
 # Install a SurrealDB sink connector
-helm install surrealdb-sink danube/danube-connector -n danube \
+helm install surrealdb-sink oci://ghcr.io/danube-messaging/charts/danube-connector -n danube \
   -f examples/sink-surrealdb.yaml
 
 # Install an MQTT source connector
-helm install mqtt-source danube/danube-connector -n danube \
+helm install mqtt-source oci://ghcr.io/danube-messaging/charts/danube-connector -n danube \
   -f examples/source-mqtt.yaml
 
 # Install a Webhook source connector
-helm install webhook-source danube/danube-connector -n danube \
+helm install webhook-source oci://ghcr.io/danube-messaging/charts/danube-connector -n danube \
   -f examples/source-webhook.yaml
 ```
 
@@ -92,7 +92,7 @@ config:
 kubectl create configmap my-connector-config \
   --from-file=connector.toml=my-connector.toml -n danube
 
-helm install my-connector danube/danube-connector -n danube \
+helm install my-connector oci://ghcr.io/danube-messaging/charts/danube-connector -n danube \
   --set image.repository=ghcr.io/danube-messaging/danube-sink-qdrant \
   --set config.existingConfigMap=my-connector-config
 ```
@@ -169,7 +169,7 @@ and install.
 helm list -n danube
 
 # Upgrade a connector (e.g. after editing config)
-helm upgrade qdrant-sink danube/danube-connector -n danube -f sink-qdrant.yaml
+helm upgrade qdrant-sink oci://ghcr.io/danube-messaging/charts/danube-connector -n danube -f sink-qdrant.yaml
 
 # Check connector logs
 kubectl logs -l app.kubernetes.io/instance=qdrant-sink -n danube

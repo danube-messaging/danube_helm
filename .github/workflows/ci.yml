@@ -4,6 +4,7 @@ on:
   pull_request:
     paths:
       - 'charts/**'
+      - '.github/workflows/ci.yml'
 
 jobs:
   lint-and-template:
@@ -20,14 +21,39 @@ jobs:
       - name: Helm lint
         run: helm lint charts/*
 
-      - name: Template danube-core
-        run: helm template danube-core charts/danube-core
+      - name: Template danube-core (defaults, 3-node)
+        run: helm template danube-core charts/danube-core -n danube
+
+      - name: Template danube-core (single-node)
+        run: helm template danube-core charts/danube-core -n danube -f charts/danube-core/examples/values-single-node.yaml
+
+      - name: Template danube-core (minimal)
+        run: helm template danube-core charts/danube-core -n danube -f charts/danube-core/examples/values-minimal.yaml
+
+      - name: Template danube-core (production)
+        run: helm template danube-core charts/danube-core -n danube -f charts/danube-core/examples/values-production.yaml
+
+      - name: Template danube-core (proxy, WAL PVC, ServiceMonitor, separate admin, desiredState hook)
+        run: |
+          helm template danube-core charts/danube-core -n danube \
+            --set broker.externalAccess.connectUrl="http://127.0.0.1:30650" \
+            --set broker.wal.persistence.enabled=true \
+            --set broker.ports.admin=50051 \
+            --set prometheus.serviceMonitor.enabled=true \
+            --set desiredState.enabled=true \
+            --set 'desiredState.manifest=namespaces:\n  - agents'
+
+      - name: Template danube-ui (defaults)
+        run: helm template danube-ui charts/danube-ui -n danube
+
+      - name: Template danube-ui (headless console + auth)
+        run: |
+          helm template danube-ui charts/danube-ui -n danube \
+            --set ui.enabled=false \
+            --set console.auth.requireAuth=true
 
       - name: Template danube-envoy
-        run: helm template danube-envoy charts/danube-envoy
-
-      - name: Template danube-ui
-        run: helm template danube-ui charts/danube-ui
+        run: helm template danube-envoy charts/danube-envoy -n danube
 
       - name: Template danube-connector (sink-qdrant)
         run: helm template qdrant-sink charts/danube-connector -f charts/danube-connector/examples/sink-qdrant.yaml
