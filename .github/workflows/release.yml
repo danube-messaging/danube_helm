@@ -6,6 +6,8 @@ on:
       - main
     paths:
       - 'charts/**'
+      - '.github/workflows/release.yml'
+  workflow_dispatch:
 
 jobs:
   release-oci:
@@ -26,6 +28,8 @@ jobs:
 
       - name: Install Helm
         uses: azure/setup-helm@v4
+        with:
+          version: 'v3.17.3'
         env:
           GITHUB_TOKEN: "${{ secrets.GITHUB_TOKEN }}"
 
@@ -57,7 +61,30 @@ jobs:
 
             echo "Packaging and pushing ${TAG} -> ${REGISTRY}"
             helm package "${chart}" -d /tmp/charts
-            helm push "/tmp/charts/${NAME}-${VERSION}.tgz" "${REGISTRY}"
+            PKG="/tmp/charts/${NAME}-${VERSION}.tgz"
+
+            pushed=false
+            for attempt in 1 2 3; do
+              if [ "${attempt}" -eq 3 ]; then
+                if helm push "${PKG}" "${REGISTRY}" --debug; then
+                  pushed=true
+                  break
+                fi
+              else
+                if helm push "${PKG}" "${REGISTRY}"; then
+                  pushed=true
+                  break
+                fi
+                echo "helm push attempt ${attempt} failed; retrying in 5s..."
+                sleep 5
+              fi
+            done
+
+            if [ "${pushed}" != "true" ]; then
+              echo "Error: failed to push ${TAG} after 3 attempts" >&2
+              exit 1
+            fi
+
             git tag "${TAG}"
             git push origin "${TAG}"
           done
