@@ -10,7 +10,7 @@ broker:
 
   image:
     repository: ghcr.io/danube-messaging/danube
-    # Defaults to v<Chart.AppVersion> (e.g. v0.18.0). Override to pin a tag or use "latest".
+    # Defaults to v<Chart.AppVersion> (e.g. v0.19.0). Override to pin a tag or use "latest".
     tag: ""
     pullPolicy: IfNotPresent
 

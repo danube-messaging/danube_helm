@@ -14,7 +14,7 @@ Guidance for coding agents modifying, validating, or releasing charts in this re
 1. **Zero broker YAML ConfigMaps**: Never reintroduce `danube_broker.yml` or broker config ConfigMaps. All node settings are passed as `danube up cluster` flags in `charts/danube-core/templates/broker-statefulset.yaml`.
 2. **Unified image & tag convention**:
    - `danube-core` and `danube-ui` (`console`) use `ghcr.io/danube-messaging/danube`.
-   - Container tags on GHCR carry a leading `v` (e.g. `v0.18.0`), while `Chart.yaml` `appVersion` uses `"0.18.0"`. Keep the `v`-prefix template helpers (`danube-core.broker.imageTag`, `danube-ui.console.imageTag`).
+   - Container tags on GHCR carry a leading `v` (e.g. `v0.19.0`), while `Chart.yaml` `appVersion` uses `"0.19.0"`. Keep the `v`-prefix template helpers (`danube-core.broker.imageTag`, `danube-ui.console.imageTag`).
 3. **Cross-namespace DNS**:
    - `--advertised-addr` must always use the full Kubernetes FQDN:
      `$(POD_NAME).<headless-svc>.$(POD_NAMESPACE).svc.cluster.local:<client-port>`.
