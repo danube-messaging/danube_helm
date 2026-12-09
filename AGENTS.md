@@ -7,7 +7,6 @@ Guidance for coding agents modifying, validating, or releasing charts in this re
 - `charts/danube-core` — Danube cluster (`StatefulSet` with embedded Raft, `PodDisruptionBudget`, optional Prometheus/`ServiceMonitor`, optional `danube apply` `desiredState` hook).
 - `charts/danube-ui` — `danube console` backend (REST API `/ui/v1/...` + Streamable HTTP MCP `/mcp`) and optional `danube-admin-ui` Nginx frontend.
 - `charts/danube-envoy` — Envoy Dynamic Forward Proxy for external gRPC routing via `x-danube-broker-url`.
-- `charts/danube-connector` — Generic chart for Danube source/sink connectors.
 - `scripts/prepare_danube_core_release.sh` — Optional zero-ConfigMap Kind/Envoy bootstrap helper.
 
 ## Architectural & Chart Contracts
@@ -53,9 +52,6 @@ helm template danube-core charts/danube-core -n danube \
 helm template danube-ui charts/danube-ui -n danube > /dev/null
 helm template danube-ui charts/danube-ui -n danube --set ui.enabled=false --set console.auth.requireAuth=true > /dev/null
 helm template danube-envoy charts/danube-envoy -n danube > /dev/null
-for f in charts/danube-connector/examples/*.yaml; do
-  helm template test-conn charts/danube-connector -f "$f" > /dev/null
-done
 ```
 
 ## Live Kind E2E Verification

@@ -9,7 +9,6 @@ Modular OCI Helm charts for deploying [Danube](https://github.com/danube-messagi
 | **[danube-core](charts/danube-core/)** | `oci://ghcr.io/danube-messaging/charts/danube-core` | Danube cluster (`StatefulSet` with embedded Raft, PDB, optional Prometheus/ServiceMonitor, optional `danube apply` hook) |
 | **[danube-ui](charts/danube-ui/)** | `oci://ghcr.io/danube-messaging/charts/danube-ui` | `danube console` backend (REST API + `/mcp`) and optional React web dashboard |
 | **[danube-envoy](charts/danube-envoy/)** | `oci://ghcr.io/danube-messaging/charts/danube-envoy` | Envoy gRPC proxy for routing external clients to the owning broker |
-| **[danube-connector](charts/danube-connector/)** | `oci://ghcr.io/danube-messaging/charts/danube-connector` | Generic chart for deploying Danube source and sink connectors |
 
 ## Prerequisites
 

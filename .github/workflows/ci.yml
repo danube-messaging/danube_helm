@@ -54,18 +54,3 @@ jobs:
 
       - name: Template danube-envoy
         run: helm template danube-envoy charts/danube-envoy -n danube
-
-      - name: Template danube-connector (sink-qdrant)
-        run: helm template qdrant-sink charts/danube-connector -f charts/danube-connector/examples/sink-qdrant.yaml
-
-      - name: Template danube-connector (sink-deltalake)
-        run: helm template deltalake-sink charts/danube-connector -f charts/danube-connector/examples/sink-deltalake.yaml
-
-      - name: Template danube-connector (sink-surrealdb)
-        run: helm template surrealdb-sink charts/danube-connector -f charts/danube-connector/examples/sink-surrealdb.yaml
-
-      - name: Template danube-connector (source-mqtt)
-        run: helm template mqtt-source charts/danube-connector -f charts/danube-connector/examples/source-mqtt.yaml
-
-      - name: Template danube-connector (source-webhook)
-        run: helm template webhook-source charts/danube-connector -f charts/danube-connector/examples/source-webhook.yaml
